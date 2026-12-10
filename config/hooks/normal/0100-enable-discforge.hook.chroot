@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+# Service account is not called "discforge": live-config creates that console user.
+if ! getent passwd discforged >/dev/null; then
+  useradd --system --user-group --home-dir /var/lib/discforge --no-create-home --shell /usr/sbin/nologin discforged
+fi
+usermod -aG cdrom discforged
+install -d -o discforged -g discforged -m 0750 /var/lib/discforge
+chmod 0755 /opt/discforge/server.py /usr/local/bin/discforge-pairing /usr/local/bin/discforge-console /usr/local/sbin/discforge-power /usr/local/sbin/discforge-install
+chmod 0644 /etc/discforge/pairing.token
+systemctl enable discforge.service discforge-console.service discforge-power.service
+# Nothing here needs timers, a mail agent or remote login.
+systemctl disable ssh.service ssh.socket 2>/dev/null || true
+systemctl mask apt-daily.timer apt-daily-upgrade.timer man-db.timer e2scrub_all.timer fstrim.timer 2>/dev/null || true

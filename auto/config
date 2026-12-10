@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+# "noauto" stops lb config from calling this script again forever.
+# consoleblank=60 turns the monitor off after a minute; quiet/nmi_watchdog=0 save a little more.
+lb config noauto \
+  --distribution trixie \
+  --architectures amd64 \
+  --binary-image iso-hybrid \
+  --bootappend-live "boot=live components persistence hostname=discforge username=discforge quiet loglevel=3 consoleblank=60 nmi_watchdog=0" \
+  --debian-installer none \
+  --apt-recommends false \
+  --apt-indices false \
+  --firmware-chroot true \
+  --chroot-squashfs-compression-type xz \
+  --archive-areas "main contrib non-free non-free-firmware" \
+  --iso-application "DiscForge OS" \
+  --iso-volume "DISCFORGE_OS" \
+  "${@}"

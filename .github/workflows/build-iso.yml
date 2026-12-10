@@ -1,0 +1,25 @@
+name: Build DiscForge ISO
+on:
+  workflow_dispatch: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: apt-get update && apt-get install -y live-build debootstrap xorriso squashfs-tools unzip ca-certificates
+      - name: Build
+        env:
+          DISCFORGE_TOKEN: ${{ secrets.DISCFORGE_TOKEN }}
+        run: |
+          # Works whether you pushed the project folder or just uploaded the zip.
+          if [ ! -f build.sh ]; then unzip -q -o ./*.zip; cd discforge-os; fi
+          ./build.sh
+          mkdir -p /tmp/out && cp ./*.iso /tmp/out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: discforge-iso
+          path: /tmp/out/*.iso
