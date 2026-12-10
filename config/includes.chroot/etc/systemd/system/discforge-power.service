@@ -1,9 +1,0 @@
-[Unit]
-Description=DiscForge low-energy tuning
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/discforge-power
-
-[Install]
-WantedBy=multi-user.target
