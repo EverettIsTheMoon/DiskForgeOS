@@ -15,7 +15,6 @@ jobs:
         env:
           DISCFORGE_TOKEN: ${{ secrets.DISCFORGE_TOKEN }}
         run: |
-          # Works whether you pushed the project folder or just uploaded the zip.
           if [ ! -f build.sh ]; then unzip -q -o ./*.zip; cd discforge-os; fi
           ./build.sh
           mkdir -p /tmp/out && cp ./*.iso /tmp/out/
