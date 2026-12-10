@@ -1,0 +1,12 @@
+#!/bin/sh
+# Show the address and the fixed pairing token. Used by the tty1 screen and by hand.
+TOKEN=$(cat /etc/discforge/pairing.token 2>/dev/null)
+ADDRS=$(ip -4 -o addr show scope global 2>/dev/null | awk '{split($4,a,"/"); print a[1]}')
+printf '\n  DiscForge\n  ---------\n'
+if [ -z "$ADDRS" ]; then
+  printf '  No network yet. Plug in a cable.\n'
+else
+  for a in $ADDRS; do printf '  Address:  http://%s:8080\n' "$a"; done
+  printf '  Or:       http://%s.local:8080\n' "$(hostname)"
+fi
+printf '  Token:    %s\n\n' "${TOKEN:-not available}"
