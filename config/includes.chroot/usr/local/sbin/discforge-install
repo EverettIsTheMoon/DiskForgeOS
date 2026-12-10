@@ -1,0 +1,109 @@
+#!/bin/bash
+# Install DiscForge OS to an internal disk so it boots without the USB stick.
+# Run from the live USB:  sudo discforge-install
+set -euo pipefail
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+grep -q 'boot=live' /proc/cmdline || { echo "This only runs from the live USB stick."; exit 1; }
+
+SRC=""
+for f in /run/live/medium/live/filesystem.squashfs /usr/lib/live/mount/medium/live/filesystem.squashfs; do
+  [ -f "$f" ] && { SRC=$f; break; }
+done
+[ -n "$SRC" ] || { echo "Cannot find the system image on the USB stick."; exit 1; }
+
+# Never offer the stick we booted from.
+BOOTDISK=""
+BOOTSRC=$(findmnt -no SOURCE /run/live/medium 2>/dev/null || findmnt -no SOURCE /usr/lib/live/mount/medium 2>/dev/null || true)
+if [ -n "$BOOTSRC" ]; then
+  PK=$(lsblk -no pkname "$BOOTSRC" 2>/dev/null | head -1 || true)
+  if [ -n "$PK" ]; then BOOTDISK=/dev/$PK; else BOOTDISK=$BOOTSRC; fi
+fi
+
+echo; echo "Disks you can install to:"; echo
+declare -a DEV=(); i=0
+while read -r name type; do
+  [ "$type" = disk ] || continue
+  [ "$name" = "$BOOTDISK" ] && continue
+  case "$name" in /dev/zram*|/dev/loop*|/dev/sr*) continue;; esac
+  i=$((i+1)); DEV[$i]=$name
+  printf '  %d) %s   %s   %s\n' "$i" "$name" "$(lsblk -dno SIZE "$name")" "$(lsblk -dno MODEL "$name" | xargs)"
+done < <(lsblk -dpno NAME,TYPE)
+[ "$i" -gt 0 ] || { echo "  (none found)"; exit 1; }
+
+echo; read -rp "Disk number (or q to quit): " N
+[[ "$N" =~ ^[0-9]+$ ]] && [ "$N" -ge 1 ] && [ "$N" -le "$i" ] || { echo "Cancelled."; exit 1; }
+D=${DEV[$N]}
+SIZE=$(lsblk -bdno SIZE "$D")
+[ "$SIZE" -ge $((4*1024*1024*1024)) ] || { echo "Disk is smaller than 4 GB."; exit 1; }
+
+echo; echo "ALL DATA ON $D WILL BE ERASED."
+read -rp "Type the disk name ($D) to continue: " ANS
+[ "$ANS" = "$D" ] || { echo "Cancelled."; exit 1; }
+
+while :; do
+  read -rsp "Choose a password for the console user 'discforge': " PW1; echo
+  read -rsp "Repeat it: " PW2; echo
+  [ -n "$PW1" ] && [ "$PW1" = "$PW2" ] && break
+  echo "Passwords were empty or did not match."
+done
+
+case "$D" in *[0-9]) P=${D}p;; *) P=$D;; esac
+T=/mnt/discforge-target
+cleanup() { sync; umount -R "$T" 2>/dev/null || true; }
+trap cleanup EXIT
+
+echo "Partitioning $D ..."
+for part in "$D"?*; do umount "$part" 2>/dev/null || true; done
+wipefs -a "$D" >/dev/null
+parted -s "$D" mklabel gpt \
+  mkpart bios 1MiB 3MiB set 1 bios_grub on \
+  mkpart ESP fat32 3MiB 259MiB set 2 esp on \
+  mkpart root ext4 259MiB 100%
+partprobe "$D"; udevadm settle; sleep 2
+mkfs.vfat -F32 -n DFESP "${P}2" >/dev/null
+mkfs.ext4 -F -q -L discforge "${P}3"
+
+mkdir -p "$T"; mount "${P}3" "$T"
+mkdir -p "$T/boot/efi"; mount "${P}2" "$T/boot/efi"
+
+echo "Copying the system (a few minutes) ..."
+unsquashfs -f -d "$T" "$SRC"
+
+ROOTUUID=$(blkid -s UUID -o value "${P}3"); ESPUUID=$(blkid -s UUID -o value "${P}2")
+cat > "$T/etc/fstab" <<FSTAB
+UUID=$ROOTUUID / ext4 noatime,errors=remount-ro 0 1
+UUID=$ESPUUID /boot/efi vfat umask=0077 0 2
+tmpfs /tmp tmpfs defaults,noatime,mode=1777 0 0
+FSTAB
+
+# If the image carries no kernel in /boot, use the one from the stick.
+if ! ls "$T"/boot/vmlinuz-* >/dev/null 2>&1; then
+  M=$(dirname "$SRC")
+  cp "$(ls "$M"/vmlinuz* | head -1)" "$T/boot/vmlinuz-discforge"
+  cp "$(ls "$M"/initrd* | head -1)" "$T/boot/initrd.img-discforge"
+fi
+
+cat > "$T/etc/default/grub" <<'GRUBCFG'
+GRUB_DEFAULT=0
+GRUB_TIMEOUT=2
+GRUB_DISTRIBUTOR=DiscForge
+GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 consoleblank=60 nmi_watchdog=0"
+GRUB_DISABLE_OS_PROBER=true
+GRUBCFG
+
+for m in dev proc sys run; do mount --rbind "/$m" "$T/$m"; mount --make-rslave "$T/$m"; done
+
+echo "Creating the user and installing the bootloader ..."
+chroot "$T" useradd -m -s /bin/bash -G sudo,cdrom discforge 2>/dev/null || true
+echo "discforge:$PW1" | chroot "$T" chpasswd
+echo discforge > "$T/etc/hostname"
+
+OK=0
+chroot "$T" grub-install --target=i386-pc --recheck "$D" && OK=1 || echo "(BIOS boot code not installed)"
+chroot "$T" grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram && OK=1 || echo "(UEFI boot code not installed)"
+[ "$OK" = 1 ] || { echo "Bootloader install failed."; exit 1; }
+chroot "$T" update-grub
+
+echo
+echo "Done. Shut down, remove the USB stick, and boot from $D."
+echo "Your pairing token is unchanged: $(cat "$T/etc/discforge/pairing.token")"
