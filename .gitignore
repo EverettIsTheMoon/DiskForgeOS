@@ -1,0 +1,17 @@
+*.iso
+*.img
+*.log
+cache/
+chroot/
+binary/
+.build/
+config/binary
+config/bootstrap
+config/chroot
+config/common
+config/source
+__pycache__/
+phone-android/.gradle/
+phone-android/app/build/
+token.txt
+config/includes.chroot/etc/discforge/pairing.token
