@@ -1,4 +1,4 @@
-name: Build DiscForge ISO
+name: Build MoonOS ISO
 on:
   workflow_dispatch: {}
 jobs:
@@ -10,15 +10,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install build tools
-        run: apt-get update && apt-get install -y live-build debootstrap xorriso squashfs-tools unzip ca-certificates
+        run: apt-get update && apt-get install -y live-build debootstrap xorriso squashfs-tools unzip ca-certificates python3 ffmpeg
       - name: Build
         env:
           DISCFORGE_TOKEN: ${{ secrets.DISCFORGE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ ! -f build.sh ]; then unzip -q -o ./*.zip; cd discforge-os; fi
+          # Works whether you pushed the project folder or just uploaded the zip.
+          if [ ! -f build.sh ]; then unzip -q -o ./*.zip; cd moonos; fi
           ./build.sh
           mkdir -p /tmp/out && cp ./*.iso /tmp/out/
       - uses: actions/upload-artifact@v4
         with:
-          name: discforge-iso
+          name: moonos-iso
           path: /tmp/out/*.iso
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build APK
+        run: |
+          if [ ! -d phone-android ]; then unzip -q -o ./*.zip; cd moonos; fi
+          sh phone-android/build.sh
+          mkdir -p /tmp/apk && cp phone-android/app/build/outputs/apk/debug/app-debug.apk /tmp/apk/DiscForge-Remote.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: discforge-apk
+          path: /tmp/apk/*.apk
+          
